@@ -1,0 +1,10 @@
+order_id,customer_id,delivery_type,street,city,postal_code,region,window_from,window_to
+O1001,CU01,HOME,Vinohradska 12,Praha,12000,CZ_PRAHA,08:00,10:00
+O1002,CU02,HOME,Korunni 45,Praha,13000,CZ_PRAHA,09:00,11:00
+O1003,CU03,DROPBOX,Dropbox Albert Strasnice,Praha,10000,CZ_PRAHA,08:00,20:00
+O1004,CU04,HOME,Ruska 8,Praha,10100,CZ_PRAHA,10:00,12:00
+O1005,CU05,HOME,Obchodna 20,Bratislava,81106,SK_BA,08:00,10:00
+O1006,CU06,HOME,Mileticova 5,Bratislava,82108,SK_BA,09:00,11:00
+O1007,CU07,HOME,Ruzinovska 30,Bratislava,82102,SK_BA,10:00,12:00
+O1008,CU08,HOME,Budovatelska 5,Brno,61200,CZ_JIH,12:00,14:00
+O1009,CU09,DROPBOX,Dropbox Tesco Kralovo Pole,Brno,61200,CZ_JIH,08:00,20:00

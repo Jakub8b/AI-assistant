@@ -1,0 +1,5 @@
+carrier_id,carrier_name,channel_name,region,dispatcher_name,dispatcher_phone,dispatcher_email
+C01,FastTrans,WA: FastTrans dispatch,CZ_PRAHA,Alena Mala,+420600900001,dispatch@fasttrans.example.com
+C02,CargoLine,dispatch@cargoline.example.com,SK_BA,Igor Balaz,+421900900002,dispatch@cargoline.example.com
+C03,PPTrans,depo@pptrans.example.com,CZ_VYCHOD,Pavel Pokorny,+420600900003,depo@pptrans.example.com
+C04,BrnoExpress,WA: BrnoExpress drivers,CZ_JIH,Radek Cerny,+420600900004,dispatch@brnoexpress.example.com

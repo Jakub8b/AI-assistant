@@ -1,0 +1,5 @@
+depot_id,depot_name,street,city,postal_code,region,contact_name,contact_phone,contact_email
+D01,Praha Hostivar,Kutnohorska 50,Praha,10900,CZ_PRAHA,Ivana Prochazkova,+420600200001,hostivar@depot.example.com
+D02,Hradec Kralove,Brnenska 10,Hradec Kralove,50006,CZ_VYCHOD,Karel Vesely,+420600200002,hradec@depot.example.com
+D03,Pardubice,Hradecka 22,Pardubice,53002,CZ_VYCHOD,Monika Jelinkova,+420600200003,pardubice@depot.example.com
+D04,Bratislava Ruzinov,Galvaniho 7,Bratislava,82104,SK_BA,Miroslav Bilek,+421900200004,bratislava@depot.example.com
