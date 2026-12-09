@@ -1,5 +1,5 @@
 from data_utils import load_csv    # reuse our function for loading CSV files
-
+from datetime import datetime, timedelta    # built-in tools for working with dates and times
 
 def find_carrier(channel_name: str) -> dict | None:
     """Return the carrier that uses this channel, or None if no carrier matches."""
@@ -35,7 +35,16 @@ def get_remaining_stops(route_id: str, message_time: str) -> list[dict]:
     remaining.sort(key=lambda s: int(s["stop_order"]))       # sort by stop order as a number
     return remaining                                          # list of remaining stops (can be empty)
 
+def add_minutes(time_text: str, minutes: int) -> str:
+    """Add minutes to a time like "09:40" and return the new time as text."""
+    time_value = datetime.strptime(time_text, "%H:%M")    # text "09:40" -> real time value
+    new_time = time_value + timedelta(minutes=minutes)    # add the minutes
+    return new_time.strftime("%H:%M")                     # real time value -> text "10:30"
+
 if __name__ == "__main__":                            # test only when this file is run directly
+    print(add_minutes("09:40", 50))    # 40 min delay + 10 min buffer -> should print 10:30
+    print(add_minutes("10:20", 43))    # dropbox: 40 min delay + 3 min buffer -> should print 11:03
+    print(add_minutes("23:50", 20))    # over midnight -> should print 00:10
     print(find_route("C01", "2026-12-08", "2ac-1111"))   # plate written differently -> should return R002
     print(find_route("C01", "2026-12-08", "9ZZ 9999"))   # unknown plate -> should return None
     print(find_carrier("WA: FastTrans dispatch"))     # known channel -> should return C01
