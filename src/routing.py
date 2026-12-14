@@ -66,18 +66,32 @@ def get_stop_buffer(stop: dict) -> int:
     return BUFFER_MINUTES["STANDARD"]                     # order not found -> use the normal reserve
 
 
-if __name__ == "__main__":                                # test only when this file is run directly
-    for stop in get_remaining_stops("R002", "09:30"):     # last mile route
-        print(stop["order_id"], get_stop_buffer(stop))    # should print: O1002 10, O1003 3, O1004 30
-    for stop in get_remaining_stops("R001", "06:00"):     # linehaul route
-        print(stop["depot_id"], get_stop_buffer(stop))    # should print: D02 30, D03 30
-    print(add_minutes("09:40", 50))                       # should print 10:30
-    print(add_minutes("10:20", 43))                       # should print 11:03
-    print(add_minutes("23:50", 20))                       # should print 00:10
-    print(find_route("C01", "2026-12-08", "2ac-1111"))    # should return R002
-    print(find_route("C01", "2026-12-08", "9ZZ 9999"))    # should return None
-    print(find_carrier("wa: fasttrans dispatch "))        # different case + space -> should still return C01
-    print(find_carrier("unknown@example.com"))            # should return None
-    for stop in get_remaining_stops("R002", "09:30"):     # stops of R002 still ahead at 09:30
-        print(stop)                                       # print each one on its own line
-    print(get_remaining_stops("R002", "12:00"))           # all stops done -> []
+def check(name: str, actual, expected) -> None:
+    """Compare a real result with the expected one and print OK or CHYBA."""
+    if actual == expected:                                  # result matches what we expect
+        print(f"OK     {name}")                            # short line: test passed
+    else:                                                   # result is different
+        print(f"CHYBA  {name}: got {actual!r}, expected {expected!r}")   # show both values
+
+
+if __name__ == "__main__":                                  # tests run only when this file is run directly
+    check("carrier found by WhatsApp group (any case, extra space)",
+          find_carrier("wa: fasttrans dispatch ")["carrier_id"], "C01")      # we compare only the ID
+    check("unknown channel -> None",
+          find_carrier("unknown@example.com"), None)                        # no carrier uses this channel
+    check("route found by plate written differently",
+          find_route("C01", "2026-12-08", "2ac-1111")["route_id"], "R002")  # plate normalization works
+    check("unknown plate -> None",
+          find_route("C01", "2026-12-08", "9ZZ 9999"), None)                # no route with this plate
+    check("remaining stops of R002 at 09:30",
+          [s["stop_order"] for s in get_remaining_stops("R002", "09:30")], ["2", "3", "4"])   # only stop numbers
+    check("no stops left at 12:00",
+          get_remaining_stops("R002", "12:00"), [])                         # everything already delivered
+    check("buffers on R002 (standard, dropbox, XL)",
+          [get_stop_buffer(s) for s in get_remaining_stops("R002", "09:30")], [10, 3, 30])    # one buffer per stop
+    check("buffers on linehaul R001 (depots)",
+          [get_stop_buffer(s) for s in get_remaining_stops("R001", "06:00")], [30, 30])       # depots = 30
+    check("add 50 minutes",
+          add_minutes("09:40", 50), "10:30")                                # normal addition
+    check("add minutes over midnight",
+          add_minutes("23:50", 20), "00:10")                                # time wraps after midnight
