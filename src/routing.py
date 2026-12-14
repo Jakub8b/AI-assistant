@@ -65,6 +65,20 @@ def get_stop_buffer(stop: dict) -> int:
             return BUFFER_MINUTES[order["parcel_size"]]   # STANDARD -> 10, XL -> 30
     return BUFFER_MINUTES["STANDARD"]                     # order not found -> use the normal reserve
 
+def calculate_new_etas(route_id: str, message_time: str, delay_minutes: int) -> list[dict]:
+    """Return remaining stops of the route with planned and new arrival time."""
+    result = []                                                    # empty list for the result
+    for stop in get_remaining_stops(route_id, message_time):       # only stops not reached yet
+        buffer = get_stop_buffer(stop)                             # reserve for this stop (10 / 30 / 3)
+        new_eta = add_minutes(stop["planned_arrival"], delay_minutes + buffer)   # planned + delay + reserve
+        result.append({                                            # one small record per stop
+            "stop_order": stop["stop_order"],                      # position on the route
+            "order_id": stop["order_id"],                          # customer stop (empty for depot)
+            "depot_id": stop["depot_id"],                          # depot stop (empty for customer)
+            "planned_arrival": stop["planned_arrival"],            # original time
+            "new_eta": new_eta,                                    # recalculated time
+        })
+    return result                                                  # list of stops with new ETA
 
 def check(name: str, actual, expected) -> None:
     """Compare a real result with the expected one and print OK or CHYBA."""
@@ -95,3 +109,7 @@ if __name__ == "__main__":                                  # tests run only whe
           add_minutes("09:40", 50), "10:30")                                # normal addition
     check("add minutes over midnight",
           add_minutes("23:50", 20), "00:10")                                # time wraps after midnight
+
+    check("new ETAs on R002 at 09:30, delay 40 min",
+          [s["new_eta"] for s in calculate_new_etas("R002", "09:30", 40)],
+          ["10:30", "11:03", "12:10"])                             # 09:40+40+10, 10:20+40+3, 11:00+40+30
