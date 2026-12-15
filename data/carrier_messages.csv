@@ -1,0 +1,13 @@
+message_id,channel_name,received_at,text
+M001,WA: FastTrans dispatch,2026-12-08 09:30,"Ahoj, 2AC 1111 má zdržení cca 40 min, nehoda na D1."
+M002,WA: FastTrans dispatch,2026-12-08 10:00,"2AC1111 meskam 20 minut, zacpa na Jizni spojce"
+M003,dispatch@cargoline.example.com,2026-12-08 09:30,"Dobrý deň, vozidlo BA-123AB stojí na hraniciach, meškanie asi hodinu."
+M004,depo@pptrans.example.com,2026-12-08 09:00,"Kamion 1AB 2345 má poruchu, odhad 30-45 min."
+M005,WA: FastTrans dispatch,2026-12-08 10:10,"Auto s XL zásilkami má defekt, budeme mít zpoždění."
+M006,WA: BrnoExpress drivers,2026-12-08 11:00,"3BC 4567 dropboxy v Brne o 15 minut pozdeji"
+M007,WA: FastTrans dispatch,2026-12-08 09:45,"2AC 222 meska 10 min"
+M008,WA: FastTrans dispatch,2026-12-08 09:20,"Vše v pořádku, jedeme podle plánu."
+M009,WA: Neznamy dopravce,2026-12-08 09:30,"Meškám 30 min"
+M010,depo@pptrans.example.com,2026-12-12 08:00,"AJ128ZX delay 25 min, traffic jam"
+M011,WA: BrnoExpress drivers,2026-12-08 12:00,"3BC 8901 XL meskani 1,5 hod"
+M012,WA: FastTrans dispatch,2026-12-08 10:15,"Dvojku mám hotovou, 2AC1111 zpoždění 15 min."
