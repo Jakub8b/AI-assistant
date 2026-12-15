@@ -48,6 +48,40 @@ def get_remaining_stops(route_id: str) -> list[dict]:
     return remaining                                          # list of remaining stops (can be empty)
 
 
+def get_unconfirmed_stops(route_id: str, message_time: str) -> list[dict]:
+    """Return stops whose planned time has passed but are still not delivered."""
+    unconfirmed = []                                          # empty list for the result
+    for stop in get_remaining_stops(route_id):                # only stops not delivered yet
+        if stop["planned_arrival"] < message_time:            # planned time already passed
+            unconfirmed.append(stop)                          # driver must confirm this stop
+    return unconfirmed                                        # list of questionable stops (can be empty)
+
+
+def get_stop_name(stop: dict) -> str:
+    """Return a human readable name of the stop: depot name or customer name."""
+    if stop["stop_type"] == "DEPOT":                          # linehaul stop -> name of the depot
+        for depot in load_csv("depots.csv"):                  # go through depots
+            if depot["depot_id"] == stop["depot_id"]:         # the depot of this stop
+                return depot["depot_name"]                    # e.g. "Praha Hostivar"
+    for order in load_csv("orders.csv"):                      # customer stop -> find the order first
+        if order["order_id"] == stop["order_id"]:             # the order delivered at this stop
+            for customer in load_csv("customers.csv"):        # then find the customer of that order
+                if customer["customer_id"] == order["customer_id"]:   # the customer of this order
+                    return customer["customer_name"]          # name used in the question
+    return stop["order_id"] or stop["depot_id"]               # nothing found -> fall back to the ID
+
+
+def build_driver_question(route_id: str, message_time: str) -> str | None:
+    """Return a question for the driver about the last questionable stop, or None."""
+    unconfirmed = get_unconfirmed_stops(route_id, message_time)   # stops to be confirmed
+    if not unconfirmed:                                       # empty list -> nothing to ask
+        return None                                           # no question needed
+    last_stop = unconfirmed[-1]                               # [-1] = the last item in the list
+    name = get_stop_name(last_stop)                           # customer or depot name
+    stop_id = last_stop["order_id"] or last_stop["depot_id"]  # order ID, or depot ID for linehaul
+    return f"Je objednávka {stop_id} pre {name} doručená? Odpovedz ÁNO / NIE."   # text for the driver
+
+
 def add_minutes(time_text: str, minutes: int) -> str:
     """Add minutes to a time like "09:40" and return the new time as text."""
     time_value = datetime.strptime(time_text, "%H:%M")    # text "09:40" -> real time value
@@ -65,6 +99,7 @@ def get_stop_buffer(stop: dict) -> int:
             return BUFFER_MINUTES[order["parcel_size"]]   # STANDARD -> 10, XL -> 30
     return BUFFER_MINUTES["STANDARD"]                     # order not found -> use the normal reserve
 
+
 def calculate_new_etas(route_id: str, delay_minutes: int) -> list[dict]:
     """Return not delivered stops of the route with planned and new arrival time."""
     result = []                                                    # empty list for the result
@@ -79,6 +114,7 @@ def calculate_new_etas(route_id: str, delay_minutes: int) -> list[dict]:
             "new_eta": new_eta,                                    # recalculated time
         })
     return result                                                  # list of stops with new ETA
+
 
 def check(name: str, actual, expected) -> None:
     """Compare a real result with the expected one and print OK or CHYBA."""
@@ -115,3 +151,12 @@ if __name__ == "__main__":                                  # tests run only whe
     check("new ETAs on R002, delay 40 min",
           [s["new_eta"] for s in calculate_new_etas("R002", 40)],
           ["10:30"])                                                         # 09:40 + 40 + 10
+    check("questionable stop on R002 at 10:00",
+          [s["order_id"] for s in get_unconfirmed_stops("R002", "10:00")], ["O1002"])   # 09:40 passed, still PENDING
+    check("no questionable stop on R002 at 09:30",
+          get_unconfirmed_stops("R002", "09:30"), [])                       # 09:40 not reached yet
+    check("driver question mentions the order",
+          "O1002" in build_driver_question("R002", "10:00"), True)           # question is about O1002
+    check("no driver question when nothing is questionable",
+          build_driver_question("R002", "09:30"), None)                     # nothing to ask
+    print(build_driver_question("R002", "10:00"))                           # show the full question text
