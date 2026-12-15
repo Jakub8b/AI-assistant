@@ -71,15 +71,43 @@ def get_stop_name(stop: dict) -> str:
     return stop["order_id"] or stop["depot_id"]               # nothing found -> fall back to the ID
 
 
+def get_customer(order_id: str) -> dict | None:
+    """Return the customer of this order, or None if not found."""
+    for order in load_csv("orders.csv"):                      # find the order first
+        if order["order_id"] == order_id:                     # the wanted order
+            for customer in load_csv("customers.csv"):        # then find its customer
+                if customer["customer_id"] == order["customer_id"]:   # the customer of this order
+                    return customer                           # whole customer row
+    return None                                               # order or customer not found
+
+
+def get_stop_contact(stop: dict) -> dict | None:
+    """Return who to notify about this stop and how (channel, address, name)."""
+    if stop["stop_type"] == "DEPOT":                          # linehaul stop -> notify the depot
+        for depot in load_csv("depots.csv"):                  # go through depots
+            if depot["depot_id"] == stop["depot_id"]:         # the depot of this stop
+                return {"channel": "EMAIL",                   # depots get an e-mail
+                        "to": depot["contact_email"],         # depot e-mail address
+                        "name": depot["contact_name"]}        # person at the depot
+        return None                                           # depot not found
+    customer = get_customer(stop["order_id"])                 # customer or dropbox stop -> the customer
+    if customer is None:                                      # no customer found
+        return None                                           # nobody to notify
+    return {"channel": "SMS",                                 # customers get an SMS
+            "to": customer["phone"],                          # customer phone number
+            "name": customer["customer_name"]}                # customer name
+
+
 def build_driver_question(route_id: str, message_time: str) -> str | None:
-    """Return a question for the driver about the last questionable stop, or None."""
+    """Return one question for the driver about all questionable stops, or None."""
     unconfirmed = get_unconfirmed_stops(route_id, message_time)   # stops to be confirmed
     if not unconfirmed:                                       # empty list -> nothing to ask
         return None                                           # no question needed
-    last_stop = unconfirmed[-1]                               # [-1] = the last item in the list
-    name = get_stop_name(last_stop)                           # customer or depot name
-    stop_id = last_stop["order_id"] or last_stop["depot_id"]  # order ID, or depot ID for linehaul
-    return f"Je objednávka {stop_id} pre {name} doručená? Odpovedz ÁNO / NIE."   # text for the driver
+    lines = []                                                # one line per questionable stop
+    for stop in unconfirmed:                                  # go through all questionable stops
+        stop_id = stop["order_id"] or stop["depot_id"]        # order ID, or depot ID for linehaul
+        lines.append(f"- {stop_id} ({get_stop_name(stop)}): ÁNO / NIE")   # e.g. "- O1002 (Martin Svoboda): ÁNO / NIE"
+    return "Sú tieto zastávky doručené?\n" + "\n".join(lines)   # header + all lines joined by new line
 
 
 def add_minutes(time_text: str, minutes: int) -> str:
@@ -114,6 +142,35 @@ def calculate_new_etas(route_id: str, delay_minutes: int) -> list[dict]:
             "new_eta": new_eta,                                    # recalculated time
         })
     return result                                                  # list of stops with new ETA
+
+
+def build_notifications(route_id: str, message_time: str, delay_minutes: int) -> list[dict]:
+    """Return one ready notification per not delivered stop: who, how, when, what and SEND / HOLD."""
+    unconfirmed = [s["stop_order"] for s in get_unconfirmed_stops(route_id, message_time)]   # questionable stop numbers
+    notifications = []                                                 # empty list for the result
+    for stop in get_remaining_stops(route_id):                         # only stops not delivered yet
+        new_eta = add_minutes(stop["planned_arrival"], delay_minutes + get_stop_buffer(stop))   # planned + delay + reserve
+        contact = get_stop_contact(stop)                               # who to notify and how
+        stop_id = stop["order_id"] or stop["depot_id"]                 # order ID, or depot ID for linehaul
+        if contact is None:                                            # nobody found
+            action = "NO_CONTACT"                                      # dispatcher must solve it by hand
+        elif stop["stop_order"] in unconfirmed:                        # questionable stop
+            action = "HOLD"                                            # wait for the driver's answer
+        else:                                                          # normal stop
+            action = "SEND"                                            # notify right away
+        if stop["stop_type"] == "DEPOT":                               # text for a depot
+            text = f"Linehaul {route_id} príde do depa {get_stop_name(stop)} približne o {new_eta}."
+        else:                                                          # text for a customer (also dropbox)
+            text = f"Vaša zásielka {stop_id} bude doručená približne o {new_eta}."
+        notifications.append({                                         # one notification record
+            "stop_id": stop_id,                                        # which stop
+            "action": action,                                          # SEND / HOLD / NO_CONTACT
+            "channel": contact["channel"] if contact else "",          # EMAIL / SMS (empty if no contact)
+            "to": contact["to"] if contact else "",                    # e-mail or phone (empty if no contact)
+            "new_eta": new_eta,                                        # recalculated time
+            "text": text,                                              # message text
+        })
+    return notifications                                               # list of ready notifications
 
 
 def check(name: str, actual, expected) -> None:
@@ -159,4 +216,27 @@ if __name__ == "__main__":                                  # tests run only whe
           "O1002" in build_driver_question("R002", "10:00"), True)           # question is about O1002
     check("no driver question when nothing is questionable",
           build_driver_question("R002", "09:30"), None)                     # nothing to ask
-    print(build_driver_question("R002", "10:00"))                           # show the full question text
+    check("driver question lists all questionable stops (R001 at 10:00)",
+          [x in build_driver_question("R001", "10:00") for x in ("D02", "D03")], [True, True])   # both depots asked
+    check("depot stop is notified by e-mail (R001)",
+          get_stop_contact(get_remaining_stops("R001")[0])["channel"], "EMAIL")   # depot -> e-mail
+    check("customer stop is notified by SMS (R002)",
+          get_stop_contact(get_remaining_stops("R002")[0])["channel"], "SMS")     # customer -> SMS
+    check("dropbox stop is notified by SMS to the customer (R006)",
+          get_stop_contact(get_remaining_stops("R006")[0])["channel"], "SMS")     # dropbox -> customer SMS
+    check("unknown order has no contact",
+          get_customer("O9999"), None)                                            # order does not exist
+    check("notification sent right away (R002 at 09:30, delay 40)",
+          [(n["action"], n["new_eta"]) for n in build_notifications("R002", "09:30", 40)],
+          [("SEND", "10:30")])                                               # normal stop -> SEND
+    check("questionable stop is held (R002 at 10:00, delay 20)",
+          [n["action"] for n in build_notifications("R002", "10:00", 20)], ["HOLD"])   # wait for the driver
+    check("linehaul: first depot held, second sent (R001 at 09:00, delay 30)",
+          [n["action"] for n in build_notifications("R001", "09:00", 30)], ["HOLD", "SEND"])   # 08:00 passed, 09:30 not yet
+    check("depots are notified by e-mail (R001)",
+          [n["channel"] for n in build_notifications("R001", "09:00", 30)], ["EMAIL", "EMAIL"])   # both depots
+    print(build_driver_question("R002", "10:00"))                           # one questionable stop
+    print(build_driver_question("R001", "10:00"))                           # two questionable stops
+    print(get_stop_contact(get_remaining_stops("R002")[0]))                 # full contact of O1002
+    for n in build_notifications("R001", "09:00", 30):                     # show notifications of R001
+        print(n["action"], n["channel"], n["to"], n["text"])               # one line per notification
