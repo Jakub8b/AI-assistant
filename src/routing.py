@@ -37,12 +37,12 @@ def find_route(carrier_id: str, route_date: str, plate: str) -> dict | None:
     return None                                                # no matching route
 
 
-def get_remaining_stops(route_id: str, message_time: str) -> list[dict]:
-    """Return stops of the route planned at or after the message time, in stop order."""
+def get_remaining_stops(route_id: str) -> list[dict]:
+    """Return stops of the route that are not delivered yet, in stop order."""
     stops = load_csv("route_stops.csv")                       # load all stops of all routes
     remaining = []                                            # empty list for the result
     for stop in stops:                                        # go through stops one by one
-        if stop["route_id"] == route_id and stop["planned_arrival"] >= message_time:   # this route and not reached yet
+        if stop["route_id"] == route_id and stop["status"] == "PENDING":   # this route and not delivered yet
             remaining.append(stop)                            # add the stop to the result list
     remaining.sort(key=lambda s: int(s["stop_order"]))       # sort by stop order as a number
     return remaining                                          # list of remaining stops (can be empty)
@@ -65,10 +65,10 @@ def get_stop_buffer(stop: dict) -> int:
             return BUFFER_MINUTES[order["parcel_size"]]   # STANDARD -> 10, XL -> 30
     return BUFFER_MINUTES["STANDARD"]                     # order not found -> use the normal reserve
 
-def calculate_new_etas(route_id: str, message_time: str, delay_minutes: int) -> list[dict]:
-    """Return remaining stops of the route with planned and new arrival time."""
+def calculate_new_etas(route_id: str, delay_minutes: int) -> list[dict]:
+    """Return not delivered stops of the route with planned and new arrival time."""
     result = []                                                    # empty list for the result
-    for stop in get_remaining_stops(route_id, message_time):       # only stops not reached yet
+    for stop in get_remaining_stops(route_id):                     # only stops not delivered yet
         buffer = get_stop_buffer(stop)                             # reserve for this stop (10 / 30 / 3)
         new_eta = add_minutes(stop["planned_arrival"], delay_minutes + buffer)   # planned + delay + reserve
         result.append({                                            # one small record per stop
@@ -97,19 +97,21 @@ if __name__ == "__main__":                                  # tests run only whe
           find_route("C01", "2026-12-08", "2ac-1111")["route_id"], "R002")  # plate normalization works
     check("unknown plate -> None",
           find_route("C01", "2026-12-08", "9ZZ 9999"), None)                # no route with this plate
-    check("remaining stops of R002 at 09:30",
-          [s["stop_order"] for s in get_remaining_stops("R002", "09:30")], ["2"])       # only O1002 is left
-    check("no stops left at 12:00",
-          get_remaining_stops("R002", "12:00"), [])                         # everything already delivered
+    check("remaining stops of R002 (stop 1 delivered)",
+          [s["stop_order"] for s in get_remaining_stops("R002")], ["2"])    # only O1002 is left
+    check("late stop not delivered yet is kept (R008, plan 09:15)",
+          [s["order_id"] for s in get_remaining_stops("R008")], ["O1006"])  # status wins over planned time
+    check("finished route has no stops left (R004)",
+          get_remaining_stops("R004"), [])                                  # everything delivered
     check("buffers by service type (standard, dropbox, XL)",
-          [get_stop_buffer(get_remaining_stops(r, "06:00")[0]) for r in ("R002", "R006", "R007")],
+          [get_stop_buffer(get_remaining_stops(r)[0]) for r in ("R002", "R006", "R007")],
           [10, 3, 30])                                                       # first stop of each route
     check("buffers on linehaul R001 (depots)",
-          [get_stop_buffer(s) for s in get_remaining_stops("R001", "06:00")], [30, 30])       # depots = 30
+          [get_stop_buffer(s) for s in get_remaining_stops("R001")], [30, 30])   # depots = 30
     check("add 50 minutes",
           add_minutes("09:40", 50), "10:30")                                # normal addition
     check("add minutes over midnight",
           add_minutes("23:50", 20), "00:10")                                # time wraps after midnight
-    check("new ETAs on R002 at 09:30, delay 40 min",
-          [s["new_eta"] for s in calculate_new_etas("R002", "09:30", 40)],
+    check("new ETAs on R002, delay 40 min",
+          [s["new_eta"] for s in calculate_new_etas("R002", 40)],
           ["10:30"])                                                         # 09:40 + 40 + 10
