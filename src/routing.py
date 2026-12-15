@@ -57,20 +57,6 @@ def get_unconfirmed_stops(route_id: str, message_time: str) -> list[dict]:
     return unconfirmed                                        # list of questionable stops (can be empty)
 
 
-def get_stop_name(stop: dict) -> str:
-    """Return a human readable name of the stop: depot name or customer name."""
-    if stop["stop_type"] == "DEPOT":                          # linehaul stop -> name of the depot
-        for depot in load_csv("depots.csv"):                  # go through depots
-            if depot["depot_id"] == stop["depot_id"]:         # the depot of this stop
-                return depot["depot_name"]                    # e.g. "Praha Hostivar"
-    for order in load_csv("orders.csv"):                      # customer stop -> find the order first
-        if order["order_id"] == stop["order_id"]:             # the order delivered at this stop
-            for customer in load_csv("customers.csv"):        # then find the customer of that order
-                if customer["customer_id"] == order["customer_id"]:   # the customer of this order
-                    return customer["customer_name"]          # name used in the question
-    return stop["order_id"] or stop["depot_id"]               # nothing found -> fall back to the ID
-
-
 def get_customer(order_id: str) -> dict | None:
     """Return the customer of this order, or None if not found."""
     for order in load_csv("orders.csv"):                      # find the order first
@@ -79,6 +65,18 @@ def get_customer(order_id: str) -> dict | None:
                 if customer["customer_id"] == order["customer_id"]:   # the customer of this order
                     return customer                           # whole customer row
     return None                                               # order or customer not found
+
+
+def get_stop_name(stop: dict) -> str:
+    """Return a human readable name of the stop: depot name or customer name."""
+    if stop["stop_type"] == "DEPOT":                          # linehaul stop -> name of the depot
+        for depot in load_csv("depots.csv"):                  # go through depots
+            if depot["depot_id"] == stop["depot_id"]:         # the depot of this stop
+                return depot["depot_name"]                    # e.g. "Praha Hostivar"
+    customer = get_customer(stop["order_id"])                 # customer or dropbox stop -> reuse get_customer
+    if customer is not None:                                  # customer found
+        return customer["customer_name"]                      # name used in the question
+    return stop["order_id"] or stop["depot_id"]               # nothing found -> fall back to the ID
 
 
 def get_stop_contact(stop: dict) -> dict | None:
