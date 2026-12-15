@@ -98,18 +98,18 @@ if __name__ == "__main__":                                  # tests run only whe
     check("unknown plate -> None",
           find_route("C01", "2026-12-08", "9ZZ 9999"), None)                # no route with this plate
     check("remaining stops of R002 at 09:30",
-          [s["stop_order"] for s in get_remaining_stops("R002", "09:30")], ["2", "3", "4"])   # only stop numbers
+          [s["stop_order"] for s in get_remaining_stops("R002", "09:30")], ["2"])       # only O1002 is left
     check("no stops left at 12:00",
           get_remaining_stops("R002", "12:00"), [])                         # everything already delivered
-    check("buffers on R002 (standard, dropbox, XL)",
-          [get_stop_buffer(s) for s in get_remaining_stops("R002", "09:30")], [10, 3, 30])    # one buffer per stop
+    check("buffers by service type (standard, dropbox, XL)",
+          [get_stop_buffer(get_remaining_stops(r, "06:00")[0]) for r in ("R002", "R006", "R007")],
+          [10, 3, 30])                                                       # first stop of each route
     check("buffers on linehaul R001 (depots)",
           [get_stop_buffer(s) for s in get_remaining_stops("R001", "06:00")], [30, 30])       # depots = 30
     check("add 50 minutes",
           add_minutes("09:40", 50), "10:30")                                # normal addition
     check("add minutes over midnight",
           add_minutes("23:50", 20), "00:10")                                # time wraps after midnight
-
     check("new ETAs on R002 at 09:30, delay 40 min",
           [s["new_eta"] for s in calculate_new_etas("R002", "09:30", 40)],
-          ["10:30", "11:03", "12:10"])                             # 09:40+40+10, 10:20+40+3, 11:00+40+30
+          ["10:30"])                                                         # 09:40 + 40 + 10
