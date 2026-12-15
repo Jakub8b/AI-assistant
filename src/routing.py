@@ -173,6 +173,40 @@ def build_notifications(route_id: str, message_time: str, delay_minutes: int) ->
     return notifications                                               # list of ready notifications
 
 
+def get_stop_region(stop: dict) -> str | None:
+    """Return the region of a stop: depot region or region of the delivered order."""
+    if stop["stop_type"] == "DEPOT":                          # linehaul stop -> region of the depot
+        for depot in load_csv("depots.csv"):                  # go through depots
+            if depot["depot_id"] == stop["depot_id"]:         # the depot of this stop
+                return depot["region"]                        # e.g. "CZ_VYCHOD"
+        return None                                           # depot not found
+    for order in load_csv("orders.csv"):                      # customer or dropbox stop -> region of the order
+        if order["order_id"] == stop["order_id"]:             # the order delivered at this stop
+            return order["region"]                            # e.g. "CZ_PRAHA"
+    return None                                               # order not found
+
+
+def find_region_errors() -> list[str]:
+    """Check that every route and every stop stays in the region of its carrier. Return a list of errors."""
+    carrier_regions = {c["carrier_id"]: c["region"] for c in load_csv("carriers.csv")}   # lookup table: carrier -> region
+    routes = {r["route_id"]: r for r in load_csv("routes.csv")}                         # lookup table: route_id -> whole route
+    errors = []                                                       # empty list for found problems
+    for route in routes.values():                                     # rule 1: route region = carrier region
+        carrier_region = carrier_regions.get(route["carrier_id"])     # .get() returns None if the carrier is unknown
+        if carrier_region != route["region"]:                         # regions do not match
+            errors.append(f"{route['route_id']}: carrier {route['carrier_id']} serves {carrier_region}, route is in {route['region']}")
+    for stop in load_csv("route_stops.csv"):                          # rule 2: stop region = route region
+        route = routes.get(stop["route_id"])                          # the route of this stop
+        if route is None:                                             # stop points to a route that does not exist
+            errors.append(f"{stop['route_id']}: stop {stop['stop_order']} belongs to an unknown route")
+            continue                                                  # skip to the next stop
+        stop_region = get_stop_region(stop)                           # region of the depot or order
+        if stop_region != route["region"]:                            # stop is outside the route region
+            stop_id = stop["order_id"] or stop["depot_id"]            # order ID, or depot ID
+            errors.append(f"{route['route_id']}: stop {stop_id} is in {stop_region}, route is in {route['region']}")
+    return errors                                                     # empty list = data are OK
+
+
 def check(name: str, actual, expected) -> None:
     """Compare a real result with the expected one and print OK or CHYBA."""
     if actual == expected:                                  # result matches what we expect
@@ -235,6 +269,10 @@ if __name__ == "__main__":                                  # tests run only whe
           [n["action"] for n in build_notifications("R001", "09:00", 30)], ["HOLD", "SEND"])   # 08:00 passed, 09:30 not yet
     check("depots are notified by e-mail (R001)",
           [n["channel"] for n in build_notifications("R001", "09:00", 30)], ["EMAIL", "EMAIL"])   # both depots
+    check("region of a Bratislava customer stop (O1005)",
+          get_stop_region({"stop_type": "CUSTOMER", "depot_id": "", "order_id": "O1005"}), "SK_BA")   # lookup works
+    check("all routes and stops respect carrier regions",
+          find_region_errors(), [])                                          # empty list = no errors in data
     print(build_driver_question("R002", "10:00"))                           # one questionable stop
     print(build_driver_question("R001", "10:00"))                           # two questionable stops
     print(get_stop_contact(get_remaining_stops("R002")[0]))                 # full contact of O1002
