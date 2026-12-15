@@ -1,0 +1,10 @@
+customer_id,customer_name,phone,email
+CU01,Jana Kralova,+420600000001,jana.kralova@mail.example.com
+CU02,Martin Svoboda,+420600000002,martin.svoboda@mail.example.com
+CU03,Eva Horakova,+420600000003,eva.horakova@mail.example.com
+CU04,Tomas Benes,+420600000004,tomas.benes@mail.example.com
+CU05,Lucia Kovacova,+421900000005,lucia.kovacova@mail.example.com
+CU06,Peter Horvath,+421900000006,peter.horvath@mail.example.com
+CU07,Zuzana Novakova,+421900000007,zuzana.novakova@mail.example.com
+CU08,Jozef Mrkvicka,+420600000008,jozef.mrkvicka@mail.example.com
+CU09,Hana Dvorakova,+420600000009,hana.dvorakova@mail.example.com
