@@ -37,21 +37,24 @@ def find_route(carrier_id: str, route_date: str, plate: str) -> dict | None:
     return None                                                # no matching route
 
 
-def get_remaining_stops(route_id: str) -> list[dict]:
-    """Return stops of the route that are not delivered yet, in stop order."""
+def get_remaining_stops(route_id: str, delivered_by_message=()) -> list[dict]:
+    """Return stops of the route that are not delivered yet, in stop order.
+    Stops the driver confirmed in the message (delivered_by_message, e.g. [2]) count as delivered."""
     stops = load_csv("route_stops.csv")                       # load all stops of all routes
     remaining = []                                            # empty list for the result
     for stop in stops:                                        # go through stops one by one
-        if stop["route_id"] == route_id and stop["status"] == "PENDING":   # this route and not delivered yet
+        if (stop["route_id"] == route_id                      # this route
+                and stop["status"] == "PENDING"               # scanner says: not delivered yet
+                and int(stop["stop_order"]) not in delivered_by_message):   # and driver did not confirm it in the message
             remaining.append(stop)                            # add the stop to the result list
     remaining.sort(key=lambda s: int(s["stop_order"]))       # sort by stop order as a number
     return remaining                                          # list of remaining stops (can be empty)
 
 
-def get_unconfirmed_stops(route_id: str, message_time: str) -> list[dict]:
+def get_unconfirmed_stops(route_id: str, message_time: str, delivered_by_message=()) -> list[dict]:
     """Return stops whose planned time has passed but are still not delivered."""
     unconfirmed = []                                          # empty list for the result
-    for stop in get_remaining_stops(route_id):                # only stops not delivered yet
+    for stop in get_remaining_stops(route_id, delivered_by_message):   # only stops not delivered yet
         if stop["planned_arrival"] < message_time:            # planned time already passed
             unconfirmed.append(stop)                          # driver must confirm this stop
     return unconfirmed                                        # list of questionable stops (can be empty)
@@ -96,9 +99,9 @@ def get_stop_contact(stop: dict) -> dict | None:
             "name": customer["customer_name"]}                # customer name
 
 
-def build_driver_question(route_id: str, message_time: str) -> str | None:
+def build_driver_question(route_id: str, message_time: str, delivered_by_message=()) -> str | None:
     """Return one question for the driver about all questionable stops, or None."""
-    unconfirmed = get_unconfirmed_stops(route_id, message_time)   # stops to be confirmed
+    unconfirmed = get_unconfirmed_stops(route_id, message_time, delivered_by_message)   # stops to be confirmed
     if not unconfirmed:                                       # empty list -> nothing to ask
         return None                                           # no question needed
     lines = []                                                # one line per questionable stop
@@ -142,11 +145,11 @@ def calculate_new_etas(route_id: str, delay_minutes: int) -> list[dict]:
     return result                                                  # list of stops with new ETA
 
 
-def build_notifications(route_id: str, message_time: str, delay_minutes: int) -> list[dict]:
+def build_notifications(route_id: str, message_time: str, delay_minutes: int, delivered_by_message=()) -> list[dict]:
     """Return one ready notification per not delivered stop: who, how, when, what and SEND / HOLD."""
-    unconfirmed = [s["stop_order"] for s in get_unconfirmed_stops(route_id, message_time)]   # questionable stop numbers
+    unconfirmed = [s["stop_order"] for s in get_unconfirmed_stops(route_id, message_time, delivered_by_message)]   # questionable stop numbers
     notifications = []                                                 # empty list for the result
-    for stop in get_remaining_stops(route_id):                         # only stops not delivered yet
+    for stop in get_remaining_stops(route_id, delivered_by_message):   # only stops not delivered yet
         new_eta = add_minutes(stop["planned_arrival"], delay_minutes + get_stop_buffer(stop))   # planned + delay + reserve
         contact = get_stop_contact(stop)                               # who to notify and how
         stop_id = stop["order_id"] or stop["depot_id"]                 # order ID, or depot ID for linehaul
@@ -271,6 +274,12 @@ if __name__ == "__main__":                                  # tests run only whe
           get_stop_region({"stop_type": "CUSTOMER", "depot_id": "", "order_id": "O1005"}), "SK_BA")   # lookup works
     check("all routes and stops respect carrier regions",
           find_region_errors(), [])                                          # empty list = no errors in data
+    check("stop confirmed in the message counts as delivered (R002, stop 2)",
+          get_remaining_stops("R002", [2]), [])                             # driver wrote "dvojku mám hotovou"
+    check("no driver question about a stop confirmed in the message",
+          build_driver_question("R002", "10:15", [2]), None)                # M012 case: nothing to ask
+    check("no notification for a stop confirmed in the message",
+          build_notifications("R002", "10:15", 15, [2]), [])                # customer of O1002 gets no SMS
     print(build_driver_question("R002", "10:00"))                           # one questionable stop
     print(build_driver_question("R001", "10:00"))                           # two questionable stops
     print(get_stop_contact(get_remaining_stops("R002")[0]))                 # full contact of O1002
