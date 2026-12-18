@@ -27,10 +27,10 @@ M007,plate,2AC222,2AC222,2AC222,True,True
 M007,delay_minutes,10,10,10,True,True
 M007,problem_type,UNKNOWN,UNKNOWN,UNKNOWN,True,True
 M007,delivered_stops,,,,True,True
-M008,plate,,,,True,True
-M008,delay_minutes,0,0,0,True,True
-M008,problem_type,NONE,NONE,NONE,True,True
-M008,delivered_stops,,,,True,True
+M008,plate,,,FAILED,True,False
+M008,delay_minutes,0,0,FAILED,True,False
+M008,problem_type,NONE,NONE,FAILED,True,False
+M008,delivered_stops,,,FAILED,True,False
 M009,plate,,,,True,True
 M009,delay_minutes,30,30,30,True,True
 M009,problem_type,UNKNOWN,UNKNOWN,UNKNOWN,True,True
