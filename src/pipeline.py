@@ -9,6 +9,7 @@ from routing import (                       # deterministic logistics logic from
     build_notifications,                    # notifications for customers and depots
     find_carrier,                           # channel -> carrier
     find_route,                             # carrier + date + plate -> route
+    find_route_by_phone,                    # carrier + date + sender phone -> route
 )
 
 SERIOUS_PROBLEMS = {"ACCIDENT"}             # events the dispatcher must always know about
@@ -38,6 +39,7 @@ def process_message(message: dict, use_ai: bool = True) -> dict:
         "message_id": message["message_id"],               # which message
         "status": "",                                      # final state of the flow
         "route_id": None,                                  # found route (if any)
+        "route_source": None,                              # how the route was found: "phone" or "plate"
         "driver_reply": None,                              # text we send back to the driver (if any)
         "notifications": [],                               # notifications for customers / depots
         "dispatcher_alert": None,                          # text for the dispatcher (human in the loop)
@@ -50,11 +52,16 @@ def process_message(message: dict, use_ai: bool = True) -> dict:
         result["dispatcher_alert"] = build_dispatcher_alert(message, "neznámy kanál / dopravca")
         return result                                      # stop here, no AI call needed
 
+    phone_route = find_route_by_phone(                     # who wrote it? sender phone + today's plan -> route
+        carrier["carrier_id"], route_date, message.get("sender_phone", ""))   # None for e-mails / unknown phones
+
     incident = extract_incident(message["text"]) if use_ai else None   # AI reads the message (or simulated outage)
     if incident is None:                                   # AI failed / unavailable / invalid answer
         result["status"] = "EXTRACTION_FAILED"             # dispatcher must read it by hand
-        plate = find_plate(message["text"])                # backup: try to find the plate with regex
-        route = find_route(carrier["carrier_id"], route_date, plate) if plate else None   # and its route
+        route = phone_route                                # backup 1: route by sender phone
+        if route is None:                                  # no route by phone
+            plate = find_plate(message["text"])            # backup 2: plate found by regex
+            route = find_route(carrier["carrier_id"], route_date, plate) if plate else None   # and its route
         result["route_id"] = route["route_id"] if route else None   # remember it if found
         result["dispatcher_alert"] = build_dispatcher_alert(
             message, "AI nedostupná – spracuj ručne", carrier, route, route_date, message_time)
@@ -64,21 +71,36 @@ def process_message(message: dict, use_ai: bool = True) -> dict:
         result["status"] = "NO_DELAY"                      # nothing to do
         return result
 
-    if incident.plate is None:                             # we do not know which vehicle
-        result["status"] = "MISSING_PLATE"                 # ask the driver
-        result["driver_reply"] = "Prosím, napíš ŠPZ vozidla."
+    plate_route = (find_route(carrier["carrier_id"], route_date, incident.plate)   # route by the plate in the message
+                   if incident.plate else None)            # no plate written -> nothing to look up
+
+    if phone_route and incident.plate and (plate_route is None
+                                           or plate_route["route_id"] != phone_route["route_id"]):   # plate does not fit the sender's route
+        result["status"] = "PLATE_MISMATCH"                # do not guess, nothing is sent automatically
+        result["route_id"] = phone_route["route_id"]       # route of the sender (for the dispatcher)
+        result["route_source"] = "phone"                   # found by phone
+        result["driver_reply"] = (f"Píšeš za ŠPZ {incident.plate}? Podľa plánu máš dnes "
+                                  f"{phone_route['plate']}. Odpovedz ÁNO / NIE.")   # let the driver confirm
         result["dispatcher_alert"] = build_dispatcher_alert(
-            message, "chýba ŠPZ – čaká sa na šoféra", carrier, None, route_date, message_time)
+            message, f"ŠPZ {incident.plate} nesedí s trasou šoféra ({phone_route['plate']})",
+            carrier, phone_route, route_date, message_time)
         return result
 
-    route = find_route(carrier["carrier_id"], route_date, incident.plate)   # find today's route of this vehicle
-    if route is None:                                      # plate is wrong or not planned today
-        result["status"] = "ROUTE_NOT_FOUND"               # ask the driver to check the plate
-        result["driver_reply"] = f"ŠPZ {incident.plate} dnes nemáme na žiadnej trase. Skontroluj ju prosím."
-        result["dispatcher_alert"] = build_dispatcher_alert(
-            message, f"ŠPZ {incident.plate} nie je na žiadnej trase", carrier, None, route_date, message_time)
+    route = phone_route or plate_route                     # phone first, plate as the second way
+    if route is None:                                      # no route found at all
+        if incident.plate is None:                         # and no plate in the message
+            result["status"] = "MISSING_PLATE"             # ask the driver
+            result["driver_reply"] = "Prosím, napíš ŠPZ vozidla."
+            result["dispatcher_alert"] = build_dispatcher_alert(
+                message, "chýba ŠPZ – čaká sa na šoféra", carrier, None, route_date, message_time)
+        else:                                              # plate written, but not planned today
+            result["status"] = "ROUTE_NOT_FOUND"           # ask the driver to check the plate
+            result["driver_reply"] = f"ŠPZ {incident.plate} dnes nemáme na žiadnej trase. Skontroluj ju prosím."
+            result["dispatcher_alert"] = build_dispatcher_alert(
+                message, f"ŠPZ {incident.plate} nie je na žiadnej trase", carrier, None, route_date, message_time)
         return result
     result["route_id"] = route["route_id"]                 # remember the found route
+    result["route_source"] = "phone" if phone_route else "plate"   # how we found it
 
     problem = str(getattr(incident.problem_type, "value", incident.problem_type))   # enum -> text, e.g. "ACCIDENT"
 
@@ -105,7 +127,8 @@ if __name__ == "__main__":                                 # run only when this 
     use_ai = "--no-ai" not in args                         # "--no-ai" simulates an AI outage
     for message in load_csv(messages_file):                # go through all messages of the set
         result = process_message(message, use_ai)          # whole flow for one message
-        print(f"{result['message_id']}  {result['status']}  route={result['route_id']}")   # summary line
+        print(f"{result['message_id']}  {result['status']}  route={result['route_id']}"   # summary line
+              f"  ({result['route_source'] or '-'})")      # how the route was found
         if result["driver_reply"]:                         # there is something to send back to the driver
             print("   to driver:", result["driver_reply"].replace("\n", " | "))   # one line, new lines shown as |
         for n in result["notifications"]:                  # every prepared notification

@@ -25,6 +25,11 @@ def normalize_plate(plate: str) -> str:
     return plate.upper().replace(" ", "").replace("-", "")    # "2ac-1111" -> "2AC1111"
 
 
+def normalize_phone(phone: str) -> str:
+    """Make phone numbers comparable: without spaces, dashes and brackets."""
+    return "".join(ch for ch in phone if ch.isdigit() or ch == "+")   # "+420 600-100 002" -> "+420600100002"
+
+
 def find_route(carrier_id: str, route_date: str, plate: str) -> dict | None:
     """Return the route of this carrier on this date driven by this plate, or None."""
     routes = load_csv("routes.csv")                            # load all routes
@@ -35,6 +40,19 @@ def find_route(carrier_id: str, route_date: str, plate: str) -> dict | None:
                 and normalize_plate(route["plate"]) == wanted_plate):   # same vehicle
             return route                                       # match found -> return it
     return None                                                # no matching route
+
+
+def find_route_by_phone(carrier_id: str, route_date: str, phone: str) -> dict | None:
+    """Return the route of this carrier on this date driven by the driver with this phone.
+    None if the phone is empty, unknown, or the driver has more than one route that day (ambiguous)."""
+    if not phone:                                              # e-mail messages have no sender phone
+        return None                                            # nothing to look up
+    wanted_phone = normalize_phone(phone)                      # phone of the sender, normalized
+    matches = [route for route in load_csv("routes.csv")       # all routes ...
+               if route["carrier_id"] == carrier_id            # ... of this carrier
+               and route["route_date"] == route_date           # ... on this day
+               and normalize_phone(route["driver_phone"]) == wanted_phone]   # ... driven by this driver
+    return matches[0] if len(matches) == 1 else None           # exactly one route -> it; none or several -> None
 
 
 def get_remaining_stops(route_id: str, delivered_by_message=()) -> list[dict]:
@@ -225,6 +243,14 @@ if __name__ == "__main__":                                  # tests run only whe
           find_route("C01", "2026-12-08", "2ac-1111")["route_id"], "R002")  # plate normalization works
     check("unknown plate -> None",
           find_route("C01", "2026-12-08", "9ZZ 9999"), None)                # no route with this plate
+    check("route found by driver phone (M005: no plate in the message)",
+          find_route_by_phone("C01", "2026-12-08", "+420600100007")["route_id"], "R007")   # Martin Cerny -> Praha XL
+    check("route found by phone written with spaces",
+          find_route_by_phone("C01", "2026-12-08", "+420 600 100 002")["route_id"], "R002")   # phone normalization works
+    check("unknown phone -> None",
+          find_route_by_phone("C01", "2026-12-08", "+420777000999"), None)  # nobody with this phone drives today
+    check("empty phone (e-mail message) -> None",
+          find_route_by_phone("C02", "2026-12-08", ""), None)               # e-mails have no sender phone
     check("remaining stops of R002 (stop 1 delivered)",
           [s["stop_order"] for s in get_remaining_stops("R002")], ["2"])    # only O1002 is left
     check("late stop not delivered yet is kept (R008, plan 09:15)",
