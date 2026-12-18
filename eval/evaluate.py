@@ -21,6 +21,7 @@ DATASETS = {  # which files belong to which test set
 }
 FIELDS = ["plate", "delay_minutes", "problem_type", "delivered_stops"]  # fields we grade
 AI_PAUSE_SECONDS = 4  # wait between AI calls (free tier limits)
+FAILED = "FAILED"  # marker for "AI service did not answer"
 
 
 def to_text(field: str, value) -> str:
@@ -58,19 +59,32 @@ def main() -> None:
                 "field": field,  # which field
                 "expected": to_text(field, expected.loc[message_id, field]),  # correct answer
                 "regex": to_text(field, regex_result.get(field)),  # regex answer
-                "ai": to_text(field, ai_result.get(field)) if incident else "FAILED",  # AI answer
+                "ai": to_text(field, ai_result.get(field)) if incident else FAILED,  # AI answer or FAILED
             })
         print(f"{message_id} done")  # progress (AI takes a few seconds per message)
 
     results = pd.DataFrame(rows)  # list of rows -> table
     results["regex_ok"] = results["regex"] == results["expected"]  # True / False per row
-    results["ai_ok"] = results["ai"] == results["expected"]  # True / False per row
+    results["ai_ok"] = results["ai"] == results["expected"]  # True / False per row (FAILED counts as wrong)
+    results["ai_answered"] = results["ai"] != FAILED  # True if the AI service actually answered
     results.to_csv(EVAL_DIR / results_file, index=False)  # save detail for EXPERIMENTS.md
 
-    summary = results.groupby("field")[["regex_ok", "ai_ok"]].mean() * 100  # % correct per field
-    summary.loc["TOTAL"] = results[["regex_ok", "ai_ok"]].mean() * 100  # % correct overall
+    answered = results[results["ai_answered"]]  # only rows where AI answered
+    summary = pd.DataFrame({  # one row per field, three score columns
+        "regex_%": results.groupby("field")["regex_ok"].mean() * 100,  # regex accuracy
+        "ai_all_%": results.groupby("field")["ai_ok"].mean() * 100,  # AI accuracy, outages count as wrong
+        "ai_answered_%": answered.groupby("field")["ai_ok"].mean() * 100,  # AI accuracy when it answered
+    })
+    summary.loc["TOTAL"] = [  # overall row
+        results["regex_ok"].mean() * 100,  # regex overall
+        results["ai_ok"].mean() * 100,  # AI overall incl. outages
+        answered["ai_ok"].mean() * 100,  # AI overall when it answered
+    ]
     print(f"\nAccuracy in % ({dataset}, {results['message_id'].nunique()} messages):")  # heading with set name
     print(summary.round(1))  # table rounded to 1 decimal
+
+    failed_ids = results.loc[~results["ai_answered"], "message_id"].unique()  # messages where AI was unavailable
+    print(f"\nAI unavailable (503 etc.): {len(failed_ids)} message(s) {', '.join(failed_ids)}")  # availability info
 
     errors = results[~(results["regex_ok"] & results["ai_ok"])]  # rows where at least one was wrong
     print("\nMismatches:")  # heading
